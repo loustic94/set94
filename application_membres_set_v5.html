@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Membres SET à proximité</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#202b36;background:#f4f6f8}
+*{box-sizing:border-box}body{margin:0}header{background:#145b48;color:white;padding:18px 20px}
+h1{font-size:1.35rem;margin:0 0 5px}header p{margin:0;opacity:.9;font-size:.92rem}
+main{max-width:1180px;margin:18px auto;padding:0 14px}
+.panel{background:white;border:1px solid #dfe5e9;border-radius:12px;padding:15px;margin-bottom:14px;box-shadow:0 2px 8px #1220330a}
+.controls{display:flex;flex-wrap:wrap;gap:12px;align-items:end}
+.field{display:flex;flex-direction:column;gap:5px;min-width:145px;flex:1}
+label{font-size:.82rem;font-weight:650;color:#425466}
+select,input,button{font:inherit;border:1px solid #cbd5dc;border-radius:8px;padding:10px;background:white;color:#1f2933}
+button{background:#145b48;color:white;border:0;font-weight:650;cursor:pointer}
+button.secondary{background:#e8f1ee;color:#145b48;border:1px solid #c6ded5}
+#map{height:440px;border-radius:10px;overflow:hidden}
+.commune-label{background:rgba(255,255,255,.82);border:0;box-shadow:none;color:#34495e;font-size:11px;font-weight:650;padding:1px 4px}
+#communeStatus{margin:7px 0 0}
+.results-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.count{font-size:1.2rem;font-weight:750;color:#145b48}
+.member{display:flex;justify-content:space-between;gap:12px;padding:12px 2px;border-bottom:1px solid #edf0f2}
+.member:last-child{border-bottom:0}.person{font-weight:700}.sub{font-size:.88rem;color:#596875;margin-top:3px}
+.dist{white-space:nowrap;font-weight:700;color:#145b48}
+.notice{font-size:.88rem;color:#6b4c16;background:#fff7e6;border:1px solid #f1dfb8;padding:10px 12px;border-radius:8px;line-height:1.45}
+.muted{color:#667581;font-size:.85rem}.empty{padding:18px 4px;color:#667581}
+ .import-row{display:flex;flex-wrap:wrap;gap:12px;align-items:end}.import-row .field{min-width:220px}.tag{display:inline-block;background:#e8f1ee;color:#145b48;padding:3px 8px;border-radius:20px;font-size:.78rem;font-weight:650}
+ .member-select{display:flex;align-items:flex-start;gap:9px;min-width:0}.member-select input{margin-top:4px;accent-color:#145b48}.member-main{flex:1;min-width:0}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.member{align-items:flex-start}
+@media(min-width:850px){.layout{display:grid;grid-template-columns:1.15fr .85fr;gap:14px;align-items:start}.layout .panel{margin-bottom:0}}
+@media(max-width:600px){#map{height:360px}.field{min-width:calc(50% - 8px)}}
+</style>
+</head>
+<body>
+<header><h1>Membres SET à proximité</h1><p>Recherche des membres autour de votre position</p></header>
+<main>
+<section class="panel">
+ <strong>Actualiser la liste des membres</strong>
+ <p class="muted">À chaque mise à jour, exportez la table des membres en CSV (avec les mêmes intitulés de colonnes), puis chargez le fichier ici. Le fichier est lu dans votre navigateur et n’est pas envoyé au site.</p>
+ <div class="import-row">
+  <div class="field"><label for="csvFile">Fichier CSV des membres</label><input id="csvFile" type="file" accept=".csv,text/csv"></div>
+  <button id="importCsv">Charger le fichier</button>
+  <span class="muted" id="importStatus">Chargez votre fichier CSV pour commencer.</span>
+ </div>
+</section>
+<section class="panel">
+ <div class="controls">
+  <div class="field"><label for="radius">Rayon de recherche</label><select id="radius"><option value="500">500 mètres</option><option value="1000" selected>1 kilomètre</option><option value="2000">2 kilomètres</option><option value="5000">5 kilomètres</option><option value="10000">10 kilomètres</option></select></div>
+  <button id="locate">Me localiser par GPS</button>
+ </div>
+ <p class="muted" id="status">Autorisez la géolocalisation dans votre navigateur pour lancer la recherche. Vous pouvez aussi rechercher autour du domicile d'un membre ou saisir des coordonnées.</p>
+ <div class="controls">
+  <div class="field" style="flex:2;min-width:230px"><label for="memberOrigin">Ou rechercher autour du domicile d'un membre</label><select id="memberOrigin"><option value="">Choisir un membre…</option></select></div>
+  <button class="secondary" id="searchMember">Rechercher autour de ce membre</button>
+ </div>
+ <div class="controls">
+  <div class="field"><label for="lat">Latitude (facultatif)</label><input id="lat" type="number" step="any" placeholder="48.77"></div>
+  <div class="field"><label for="lon">Longitude (facultatif)</label><input id="lon" type="number" step="any" placeholder="2.52"></div>
+  <button class="secondary" id="manual">Utiliser ces coordonnées</button>
+ </div>
+</section>
+<div class="layout">
+ <section class="panel">
+  <div class="results-head"><strong>Carte des membres</strong><span class="muted" id="mapcount"></span></div>
+  <div id="map"></div>
+  <p class="muted" id="communeStatus">Les limites des communes s’afficheront autour du point de départ.</p>
+ </section>
+ <section class="panel">
+  <div class="results-head"><strong>Membres dans le rayon</strong><span class="count" id="count">—</span></div>
+  <div id="list" class="empty">En attente de votre position.</div>
+   <div class="actions"><button class="secondary" id="selectAll">Tout sélectionner</button><button class="secondary" id="clearSelection">Tout désélectionner</button><button id="exportCarpool">Exporter les passagers sélectionnés (CSV)</button></div>
+   <p class="muted" id="selectionStatus">Cochez les personnes à retenir pour le covoiturage.</p>
+ </section>
+</div>
+<section class="panel">
+ <div class="notice" id="quality"></div>
+ <p class="muted">Tous les rôles sont inclus dans les résultats. Les distances sont calculées à vol d'oiseau à partir des coordonnées GPS, et non par le trajet routier. Les fiches sans coordonnées ne peuvent pas être localisées. Pour préparer un covoiturage, choisissez le domicile d'un membre comme point de départ, puis réglez le rayon souhaité. Les données restent dans cette page ; la géolocalisation n'est déclenchée qu'après votre action. Le fond de carte est fourni par CARTO avec les données OpenStreetMap via Internet.</p>
+</section>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+let MEMBERS = []; // Les données sont chargées à la demande depuis un CSV local.
+const map=L.map('map').setView([48.77,2.525],13);
+L.tileLayer(
+ 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+ {
+   subdomains:'abcd',
+   maxZoom:20,
+   attribution:'&copy; OpenStreetMap &copy; CARTO'
+ }
+).addTo(map);let userMarker=null, circle=null, markers=[];
+let communeLayer=L.geoJSON(null,{style:f=>({color:f.properties&&f.properties.code===highlightCommuneCode?'#145b48':'#64869b',weight:f.properties&&f.properties.code===highlightCommuneCode?3:1.4,opacity:.9,fillColor:f.properties&&f.properties.code===highlightCommuneCode?'#8fc5a8':'#a9c5d5',fillOpacity:f.properties&&f.properties.code===highlightCommuneCode?.16:.035}),onEachFeature:(f,layer)=>{const n=f.properties&&f.properties.nom;if(n)layer.bindTooltip(n,{permanent:true,direction:'center',className:'commune-label'});}}).addTo(map);
+let highlightCommuneCode=null, departmentBoundsPromise=null, communeRequestToken=0;
+const memberOrigin=document.getElementById('memberOrigin');
+let currentFound=[];
+let selectedPassengers=new Set();
+function rebuildMemberChoices(){
+ memberOrigin.innerHTML='<option value="">Choisir un membre…</option>';
+ MEMBERS.map((m,i)=>({m,i})).filter(x=>Number.isFinite(x.m.lat)&&Number.isFinite(x.m.lon))
+  .sort((a,b)=>(a.m.nom+' '+a.m.prenom).localeCompare(b.m.nom+' '+b.m.prenom,'fr'))
+  .forEach(({m,i})=>{const o=document.createElement('option');o.value=i;o.textContent=`${m.nom} ${m.prenom} — ${fmt(m)}`;memberOrigin.appendChild(o);});
+}
+function updateQuality(sourceLabel='Aucune liste chargée'){
+ const noCoords=MEMBERS.filter(m=>!Number.isFinite(m.lat)||!Number.isFinite(m.lon)).length;
+ const far=MEMBERS.filter(m=>Number.isFinite(m.lat)&&Number.isFinite(m.lon)&&distance(48.77,2.525,m.lat,m.lon)>30000).length;
+ document.getElementById('quality').textContent=`${sourceLabel} : ${MEMBERS.length} fiches, dont ${noCoords} sans coordonnées GPS. ${far} fiche(s) ont des coordonnées situées à plus de 30 km de Sucy-en-Brie : vérifiez ces géocodages si ces personnes sont censées résider dans le secteur.`;
+}
+rebuildMemberChoices();updateQuality();
+function distance(lat1,lon1,lat2,lon2){
+ const R=6371000,toRad=x=>x*Math.PI/180;
+ const dLat=toRad(lat2-lat1),dLon=toRad(lon2-lon1);
+ const a=Math.sin(dLat/2)**2+Math.cos(toRad(lat1))*Math.cos(toRad(lat2))*Math.sin(dLon/2)**2;
+ return 2*R*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
+}
+function fmt(m){return [m.adresse,m.cp,m.ville].filter(Boolean).join(', ')}
+async function loadCommuneBoundaries(lat,lon){
+ const status=document.getElementById('communeStatus');
+ const token=++communeRequestToken;
+ communeLayer.clearLayers();highlightCommuneCode=null;
+ status.textContent='Recherche des limites des communes autour du point de départ…';
+ try{
+  const base='https://geo.api.gouv.fr';
+  // Identification de la commune de départ et de son département.
+  const originUrl=`${base}/communes?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&fields=code,nom,codeDepartement&format=json`;
+  const originResponse=await fetch(originUrl);
+  if(!originResponse.ok)throw new Error(`identification de la commune impossible (HTTP ${originResponse.status})`);
+  const originList=await originResponse.json();
+  const origin=originList&&originList[0];
+  if(!origin||!origin.codeDepartement)throw new Error('commune de départ non identifiée par l’API');
+  if(token!==communeRequestToken)return;
+  highlightCommuneCode=origin.code;
+
+  // Pour les adresses franciliennes (cas principal de l’application SET),
+  // charger les départements de la région au lieu de dépendre d'une requête
+  // globale de départements avec géométrie, qui peut échouer selon l'API.
+  const idf=['75','77','78','91','92','93','94','95'];
+  const departments=idf.includes(String(origin.codeDepartement))?idf:[String(origin.codeDepartement)];
+  const results=await Promise.allSettled(departments.map(async code=>{
+   const url=`${base}/departements/${encodeURIComponent(code)}/communes?fields=nom,code&format=geojson&geometry=contour`;
+   const response=await fetch(url);
+   if(!response.ok)throw new Error(`département ${code} : HTTP ${response.status}`);
+   return response.json();
+  }));
+  if(token!==communeRequestToken)return;
+  let visible=0, failed=0;
+  for(const result of results){
+   if(result.status!=='fulfilled'){failed++;console.warn('Chargement des communes :',result.reason);continue;}
+   const collection=result.value;
+   const features=(collection.features||[]).filter(f=>{
+    const b=L.geoJSON(f).getBounds();
+    if(!b.isValid())return false;
+    const c=b.getCenter();
+    return distance(lat,lon,c.lat,c.lng)<=15000;
+   });
+   if(features.length){communeLayer.addData({type:'FeatureCollection',features});visible+=features.length;}
+  }
+  communeLayer.setStyle(f=>({
+   color:f.properties&&f.properties.code===highlightCommuneCode?'#145b48':'#64869b',
+   weight:f.properties&&f.properties.code===highlightCommuneCode?3:1.4,
+   opacity:.95,
+   fillColor:f.properties&&f.properties.code===highlightCommuneCode?'#8fc5a8':'#a9c5d5',
+   fillOpacity:f.properties&&f.properties.code===highlightCommuneCode?.20:.09
+  }));
+  communeLayer.eachLayer(layer=>{if(map.getZoom()>=10)layer.openTooltip();else layer.closeTooltip();});
+  if(visible){
+   status.textContent=`${visible} communes affichées dans un rayon d’environ 15 km autour de ${origin.nom}${failed?` (${failed} département(s) non chargés)`:''}. La commune de départ est en vert.`;
+  }else{
+   status.textContent=`La commune de départ est ${origin.nom}, mais aucun contour n’a été reçu. Vérifiez l’accès à geo.api.gouv.fr ou la console du navigateur.`;
+  }
+ }catch(err){
+  if(token!==communeRequestToken)return;
+  status.textContent='Les contours communaux ne sont pas accessibles : '+err.message+'. Vérifiez votre connexion Internet.';
+  console.warn('Contours communaux :',err);
+ }
+}
+map.on('zoomend',()=>communeLayer.eachLayer(layer=>{if(map.getZoom()>=10)layer.openTooltip();else layer.closeTooltip();}));
+function setPosition(lat,lon,label){
+ document.getElementById('lat').value=lat.toFixed(6);
+ document.getElementById('lon').value=lon.toFixed(6);
+ document.getElementById('status').textContent=label||`Position utilisée : ${lat.toFixed(5)}, ${lon.toFixed(5)}.`;
+ if(userMarker)map.removeLayer(userMarker);if(circle)map.removeLayer(circle);
+ userMarker=L.marker([lat,lon]).addTo(map).bindPopup('Votre position').openPopup();
+ loadCommuneBoundaries(lat,lon);
+ const radius=Number(document.getElementById('radius').value);
+ circle=L.circle([lat,lon],{radius,color:'#16845e',fillOpacity:.08,weight:2}).addTo(map);
+ refresh();
+}
+function refresh(){
+ const lat=Number(document.getElementById('lat').value),lon=Number(document.getElementById('lon').value);
+ if(!Number.isFinite(lat)||!Number.isFinite(lon)||!document.getElementById('lat').value||!document.getElementById('lon').value)return;
+ const radius=Number(document.getElementById('radius').value);
+ if(circle)circle.setRadius(radius);
+ const found=MEMBERS.filter(m=>Number.isFinite(m.lat)&&Number.isFinite(m.lon))
+  .map(m=>({...m,d:distance(lat,lon,m.lat,m.lon)})).filter(m=>m.d<=radius).sort((a,b)=>a.d-b.d);
+ currentFound=found;
+ markers.forEach(x=>map.removeLayer(x));markers=[];
+ found.forEach(m=>{
+  const marker=L.marker([m.lat,m.lon]).addTo(map).bindPopup(`<b>${esc(m.prenom)} ${esc(m.nom)}</b><br>${esc(fmt(m))}<br>${Math.round(m.d)} m`);
+  markers.push(marker);
+ });
+ document.getElementById('count').textContent=found.length;
+ document.getElementById('mapcount').textContent=`${found.length} dans le rayon`;
+ const list=document.getElementById('list');list.innerHTML='';
+ if(!found.length){list.className='empty';list.textContent='Aucun membre trouvé dans ce rayon.'}
+ else{list.className='';found.forEach(m=>{
+  const el=document.createElement('div');el.className='member';
+  const wrap=document.createElement('div');wrap.className='member-select';
+  const cb=document.createElement('input');cb.type='checkbox';cb.checked=selectedPassengers.has(memberKey(m));
+  cb.setAttribute('aria-label',`Sélectionner ${m.prenom} ${m.nom}`);
+  cb.addEventListener('change',()=>{if(cb.checked)selectedPassengers.add(memberKey(m));else selectedPassengers.delete(memberKey(m));updateSelectionStatus();});
+  const left=document.createElement('div');left.className='member-main';left.innerHTML=`<div class="person">${esc(m.prenom)} ${esc(m.nom)}</div><div class="sub">${esc(m.role)}${m.role?' · ':''}${esc(fmt(m))}</div>`;
+  const right=document.createElement('div');right.className='dist';right.textContent=m.d<1000?`${Math.round(m.d)} m`:`${(m.d/1000).toFixed(2)} km`;
+  wrap.append(cb,left);el.append(wrap,right);el.addEventListener('click',(ev)=>{if(ev.target!==cb){map.setView([m.lat,m.lon],17);const mk=markers[found.indexOf(m)];if(mk)mk.openPopup();}});list.appendChild(el);
+ })}
+}
+function esc(s){return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function memberKey(m){return [m.nom,m.prenom,m.adresse,m.cp,m.ville].join('|').toLocaleLowerCase('fr');}
+function updateSelectionStatus(){document.getElementById('selectionStatus').textContent=`${selectedPassengers.size} personne(s) sélectionnée(s) pour le covoiturage.`;}
+function parseCSV(text){
+ text=text.replace(/^\uFEFF/,'');
+ const firstLine=text.split(/\r?\n/,1)[0]||'';
+ const delimiter=(firstLine.split(';').length>firstLine.split(',').length)?';':',';
+ const rows=[];let row=[],cell='',quoted=false;
+ for(let i=0;i<text.length;i++){const c=text[i];if(c==='"'){if(quoted&&text[i+1]==='"'){cell+='"';i++;}else quoted=!quoted;}else if(c===delimiter&&!quoted){row.push(cell);cell='';}else if((c==='\n'||c==='\r')&&!quoted){if(c==='\r'&&text[i+1]==='\n')i++;row.push(cell);if(row.some(v=>v.trim()!==''))rows.push(row);row=[];cell='';}else cell+=c;}
+ row.push(cell);if(row.some(v=>v.trim()!==''))rows.push(row);
+ if(rows.length<2)throw new Error('Le fichier ne contient pas de lignes de données.');
+ const headers=rows[0].map(h=>h.trim());
+ const find=(names)=>headers.findIndex(h=>names.includes(h));
+ const ix={nom:find(['Noms','Nom']),prenom:find(['Prénoms','Prenoms','Prénom','Prenom']),role:find(['Rôle Principal','Role Principal','Rôle','Role']),adresse:find(['Adresse Rue','Adresse']),cp:find(['Code postal','Code Postal','CP']),ville:find(['Ville']),lon:find(['longitude','Longitude','lon','Lon']),lat:find(['latitude','Latitude','lat','Lat']),tel:find(['Téléphone','Telephone','Téléphone portable','Téléphone mobile','Portable','Mobile','Tél'])};
+ const required=['nom','prenom','adresse','cp','ville','lon','lat'];const missing=required.filter(k=>ix[k]<0);
+ if(missing.length)throw new Error('Colonnes obligatoires introuvables : '+missing.join(', ')+'. Vérifiez les intitulés du CSV.');
+ const val=(r,k)=>ix[k]>=0?(r[ix[k]]||'').trim():'';
+ return rows.slice(1).map(r=>{const n=parseFloat(val(r,'lon').replace(',','.')),a=parseFloat(val(r,'lat').replace(',','.'));return {nom:val(r,'nom'),prenom:val(r,'prenom'),role:val(r,'role'),adresse:val(r,'adresse'),cp:val(r,'cp'),ville:val(r,'ville'),lon:Number.isFinite(n)?n:null,lat:Number.isFinite(a)?a:null,telephone:val(r,'tel')};}).filter(m=>m.nom||m.prenom);
+}
+document.getElementById('importCsv').addEventListener('click',()=>{
+ const file=document.getElementById('csvFile').files[0];const msg=document.getElementById('importStatus');
+ if(!file){msg.textContent='Choisissez d’abord un fichier CSV.';return;}
+ const reader=new FileReader();reader.onload=()=>{try{const data=parseCSV(String(reader.result||''));if(!data.length)throw new Error('Aucun membre exploitable dans ce fichier.');MEMBERS=data;selectedPassengers.clear();rebuildMemberChoices();updateQuality(`Fichier chargé : ${file.name}`);msg.textContent=`${data.length} membres chargés depuis ${file.name}.`;if(document.getElementById('lat').value&&document.getElementById('lon').value)refresh();else{document.getElementById('list').textContent='Fichier actualisé. Choisissez un point de départ pour afficher les membres proches.';document.getElementById('count').textContent='—';}updateSelectionStatus();}catch(e){msg.textContent='Import impossible : '+e.message;}};reader.onerror=()=>{msg.textContent='Impossible de lire ce fichier.';};reader.readAsText(file,'UTF-8');
+});
+document.getElementById('selectAll').addEventListener('click',()=>{currentFound.forEach(m=>selectedPassengers.add(memberKey(m)));refresh();updateSelectionStatus();});
+document.getElementById('clearSelection').addEventListener('click',()=>{selectedPassengers.clear();refresh();updateSelectionStatus();});
+document.getElementById('exportCarpool').addEventListener('click',()=>{
+ const chosen=MEMBERS.filter(m=>selectedPassengers.has(memberKey(m)));
+ if(!chosen.length){document.getElementById('selectionStatus').textContent='Aucun passager sélectionné.';return;}
+ const originLabel=memberOrigin.value!==''?MEMBERS[Number(memberOrigin.value)]:null;
+ const rows=[['Nom','Prénom','Adresse','Code postal','Ville','Téléphone','Distance (m)']];
+ chosen.forEach(m=>{const f=currentFound.find(x=>memberKey(x)===memberKey(m));rows.push([m.nom,m.prenom,m.adresse,m.cp,m.ville,m.telephone||'',f?Math.round(f.d):'']);});
+ const csv='\uFEFF'+rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\r\n');
+ const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='covoiturage_SET.csv';a.click();URL.revokeObjectURL(url);
+ document.getElementById('selectionStatus').textContent=`Export réalisé : ${chosen.length} passager(s).`;
+});
+updateSelectionStatus();
+document.getElementById('locate').addEventListener('click',()=>{
+ if(!navigator.geolocation){document.getElementById('status').textContent='La géolocalisation n’est pas disponible dans ce navigateur.';return}
+ document.getElementById('status').textContent='Recherche de votre position GPS…';
+ navigator.geolocation.getCurrentPosition(pos=>setPosition(pos.coords.latitude,pos.coords.longitude,'Position GPS obtenue.'),err=>{
+  document.getElementById('status').textContent='Impossible de récupérer la position : '+err.message+'. Vérifiez les autorisations GPS et ouvrez cette application depuis une adresse HTTPS.';
+ },{enableHighAccuracy:true,timeout:15000,maximumAge:60000});
+});
+document.getElementById('manual').addEventListener('click',()=>{
+ const lat=Number(document.getElementById('lat').value),lon=Number(document.getElementById('lon').value);
+ if(lat>=-90&&lat<=90&&lon>=-180&&lon<=180)setPosition(lat,lon,'Coordonnées saisies manuellement.');
+ else document.getElementById('status').textContent='Veuillez saisir une latitude et une longitude valides.';
+});
+document.getElementById('radius').addEventListener('change',refresh);
+document.getElementById('searchMember').addEventListener('click',()=>{
+ const i=memberOrigin.value;
+ if(i===''){document.getElementById('status').textContent='Choisissez d’abord un membre dans la liste.';return;}
+ const m=MEMBERS[Number(i)];
+ setPosition(m.lat,m.lon,`Recherche autour du domicile de ${m.prenom} ${m.nom} — ${fmt(m)}.`);
+});
+</script>
+</body></html>
